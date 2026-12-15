@@ -1,0 +1,86 @@
+{# Le panneau d'une demande. Tant qu'elle vit (et qu'on ne la modifie pas), htmx le recharge toutes les 2 s. #}
+{% set vivante = d.statut in ('en_attente', 'en_cours') %}
+<div class="panneau {{ 'vivant' if vivante }}" id="demande-{{ d.id }}"
+     {% if vivante and not edition %}hx-get="{{ racine }}/demandes/{{ d.id }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+  {% if message %}<div class="message ok">{{ message }}</div>{% endif %}
+  {% if erreur %}<div class="message refus" role="alert">{{ erreur }}</div>{% endif %}
+
+  <div class="actions" style="justify-content:space-between">
+    <div>
+      <strong>Demande n° {{ d.id }}</strong>
+      <span class="pastille s-{{ d.statut }}">{{ d.statut | statut_demande }}</span>
+      {% if d.statut == 'en_attente' %}
+        <span class="position">position {{ position }}</span>
+      {% endif %}
+    </div>
+    <span class="etat-file">{{ etat.en_cours }} en cours · {{ etat.en_attente }} en attente (max. {{ etat.max }})</span>
+  </div>
+  <p class="discret" style="margin:.4rem 0">
+    Soumise le {{ d.soumise_le | date_fr }}
+    {% if d.commencee_le %} · commencée le {{ d.commencee_le | date_fr }}{% endif %}
+    {% if d.numero_version %} · version {{ d.numero_version }}{% endif %}
+    {% if d.duree_ms is not none %} · {{ '%.1f' | format(d.duree_ms / 1000) }} s{% endif %}
+  </p>
+
+  {% if d.statut == 'en_attente' %}
+    {% if edition %}
+    <form hx-post="{{ racine }}/demandes/{{ d.id }}/modifier" hx-target="#demande-{{ d.id }}" hx-swap="outerHTML"
+          method="post" action="{{ racine }}/demandes/{{ d.id }}/modifier">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <textarea class="sparql" name="texte" rows="10" data-hauteur="200px">{{ d.texte_sparql }}</textarea>
+      <div class="actions" style="margin-top:.5rem">
+        <button class="principal" type="submit">Enregistrer la modification</button>
+        <button type="button" hx-get="{{ racine }}/demandes/{{ d.id }}" hx-target="#demande-{{ d.id }}" hx-swap="outerHTML">Abandonner</button>
+      </div>
+    </form>
+    {% else %}
+    <div class="actions">
+      <button type="button" hx-get="{{ racine }}/demandes/{{ d.id }}/edition" hx-target="#demande-{{ d.id }}" hx-swap="outerHTML">Modifier</button>
+      <form class="inline" hx-post="{{ racine }}/demandes/{{ d.id }}/annuler" hx-target="#demande-{{ d.id }}" hx-swap="outerHTML"
+            method="post" action="{{ racine }}/demandes/{{ d.id }}/annuler">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="danger" type="submit" data-confirmer="Annuler cette demande ? Elle quittera la file.">Annuler</button>
+      </form>
+    </div>
+    {% endif %}
+  {% elif d.statut == 'en_cours' %}
+    <p>La demande s'exécute sur la version {{ d.numero_version }} (30 s au plus)…</p>
+  {% elif d.statut == 'echouee' %}
+    <div class="message refus">{{ d.message }}</div>
+  {% elif d.statut == 'annulee' %}
+    <p class="discret">Cette demande a été annulée.</p>
+  {% endif %}
+
+  {% if not edition %}
+  <details {{ 'open' if d.statut != 'terminee' and d.statut != 'en_attente' }}>
+    <summary class="discret">Texte de la demande</summary>
+    <pre class="mono" style="white-space:pre-wrap">{{ d.texte_sparql }}</pre>
+  </details>
+  {% endif %}
+
+  {% if res %}
+    {% if res.forme == 'ASK' %}
+      <p>Réponse : <strong>{{ 'vrai' if res.booleen else 'faux' }}</strong></p>
+    {% else %}
+      <p>
+        <strong>{{ res.lignes | length | nombre }} ligne{{ 's' if res.lignes | length != 1 }}</strong>
+        {% if res.tronque %}<span class="message refus" style="display:inline;padding:.1rem .5rem">résultat tronqué à {{ res.lignes | length | nombre }} lignes</span>{% endif %}
+        {% if res.lignes | length > affichees %}<span class="discret"> · les {{ affichees | nombre }} premières sont affichées</span>{% endif %}
+        · <a href="{{ racine }}/demandes/{{ d.id }}/resultat.csv">CSV</a>
+        · <a href="{{ racine }}/demandes/{{ d.id }}/resultat.json">JSON</a>
+      </p>
+      {% if res.lignes %}
+      <div class="defile">
+        <table class="resultats">
+          <thead><tr>{% for v in res.variables %}<th>?{{ v }}</th>{% endfor %}</tr></thead>
+          <tbody>
+          {% for l in res.lignes[:affichees] %}
+            <tr>{% for c in l %}<td>{{ c | terme(racine) }}</td>{% endfor %}</tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endif %}
+    {% endif %}
+  {% endif %}
+</div>

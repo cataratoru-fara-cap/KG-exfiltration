@@ -1,0 +1,23 @@
+# Who may do what on Fuseki (rendered by entrypoint.sh).
+# Fuseki is reachable only on the internal compose network; this is defence in depth.
+[main]
+ssl.enabled = false
+plainMatcher=org.apache.shiro.authc.credential.SimpleCredentialsMatcher
+iniRealm.credentialsMatcher = $plainMatcher
+localhostFilter=org.apache.jena.fuseki.authz.LocalhostFilter
+
+[users]
+admin=${FUSEKI_ADMIN_PASSWORD}
+
+[roles]
+
+[urls]
+## Health check and the SPARQL validator (used by the portal to give line/column).
+/$/ping = anon
+/$/validate/query = anon
+## The rest of the admin API: local only.
+/$/** = localhostFilter
+## Load / drop versions: the user "admin" only.
+/atlas-rw/** = authcBasic,user[admin]
+## Read-only queries.
+/** = anon

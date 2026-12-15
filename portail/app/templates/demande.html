@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block titre %}Demande n° {{ d.id }}{% endblock %}
+{% block contenu %}
+<p class="discret"><a href="{{ racine }}/console">← Console</a> · <a href="{{ racine }}/mes-requetes">Mes requêtes</a></p>
+<h1>Demande n° {{ d.id }}</h1>
+<div hx-get="{{ racine }}/demandes/{{ d.id }}" hx-trigger="load" hx-swap="outerHTML">
+  <p class="discret">Chargement…</p>
+</div>
+<noscript><p>Activez JavaScript pour suivre la demande, ou rechargez la page.</p></noscript>
+{% endblock %}

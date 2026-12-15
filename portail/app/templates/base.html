@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block titre %}MemeAtlas{% endblock %} — MemeAtlas</title>
+  <link rel="stylesheet" href="{{ racine }}/static/vendor/yasqe.min.css">
+  <link rel="stylesheet" href="{{ racine }}/static/style.css">
+  <script src="{{ racine }}/static/vendor/htmx.min.js" defer></script>
+  <script src="{{ racine }}/static/vendor/yasqe.min.js" defer></script>
+  <script src="{{ racine }}/static/app.js" defer></script>
+</head>
+<body>
+<header class="entete">
+  <div class="barre">
+    <a class="marque" href="{{ racine }}/">MemeAtlas{% if onglet == 'admin' %}<small>mainteneur</small>{% endif %}</a>
+    <nav class="onglets">
+      {% if onglet == 'admin' %}
+      <a href="{{ racine }}/admin/versions" class="actif">Versions</a>
+      <a href="{{ racine }}/">Portail public</a>
+      {% else %}
+      <a href="{{ racine }}/" class="{{ 'actif' if onglet == 'rechercher' }}">Rechercher</a>
+      <a href="{{ racine }}/console" class="{{ 'actif' if onglet == 'console' }}">Console</a>
+      <a href="{{ racine }}/mes-requetes" class="{{ 'actif' if onglet == 'requetes' }}">Mes requêtes</a>
+      {% endif %}
+    </nav>
+    {% if version_en_ligne %}
+    <span class="version-badge" title="build {{ version_en_ligne.build_id }}">version {{ version_en_ligne.numero }} en ligne</span>
+    {% else %}
+    <span class="version-badge aucune">aucune version en ligne</span>
+    {% endif %}
+  </div>
+</header>
+<main>
+{% block contenu %}{% endblock %}
+</main>
+<footer class="pied">
+  MemeAtlas — un graphe de connaissances sur les mèmes Internet tiré de Know Your Meme, dans le vocabulaire d'IMKG.
+  Accès public sans compte : un jeton aléatoire dans un cookie de votre navigateur relie vos demandes et vos requêtes.
+</footer>
+</body>
+</html>

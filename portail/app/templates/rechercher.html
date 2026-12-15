@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block titre %}Rechercher un mème{% endblock %}
+{% block contenu %}
+<h1>Rechercher un mème</h1>
+<form method="get" action="{{ racine }}/" class="ligne-form" role="search">
+  <input type="search" name="q" value="{{ q }}" placeholder="doge, cheems, one does not simply…" maxlength="200" aria-label="Titre">
+  <select name="categorie" aria-label="Catégorie">
+    <option value="">Catégorie : toutes</option>
+    {% for c in categories %}<option value="{{ c }}" {{ 'selected' if c == categorie }}>{{ libelles[c] }}</option>{% endfor %}
+  </select>
+  <select name="annee" aria-label="Année">
+    <option value="">Année : toutes</option>
+    {% for a in annees %}<option value="{{ a }}" {{ 'selected' if a == annee }}>{{ a }}</option>{% endfor %}
+  </select>
+  <button class="principal" type="submit">Chercher</button>
+</form>
+
+{% if not version_en_ligne %}
+  <div class="message info">Aucune version du graphe n'est en ligne pour le moment.</div>
+{% elif cherche %}
+  <ul class="liste-resultats" style="margin-top:1.2rem">
+  {% for r in resultats %}
+    <li>
+      <a class="titre" href="{{ racine }}/fiche?iri={{ r.iri | urlencode }}">{{ r.titre }}</a>
+      <span class="discret">{{ libelles.get(r.categorie, r.categorie or '—') }} · {{ r.annee or '—' }} · {{ r.origine or '—' }}</span>
+    </li>
+  {% endfor %}
+  </ul>
+  <p class="discret">{{ resultats | length }} résultat{{ 's' if resultats | length != 1 }}{% if resultats | length == 100 %} (les 100 premiers){% endif %}</p>
+{% else %}
+  <p class="discret" style="margin-top:1rem">Cherchez une fiche par son titre, filtrez par catégorie et par année ;
+  pour aller plus loin, écrivez une requête SPARQL dans la <a href="{{ racine }}/console">console</a>.</p>
+{% endif %}
+{% endblock %}

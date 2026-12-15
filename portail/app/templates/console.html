@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block titre %}Console SPARQL{% endblock %}
+{% block contenu %}
+<h1>Console SPARQL{% if titre_requete %} <span class="discret">— {{ titre_requete }}</span>{% endif %}</h1>
+<div class="grille-console">
+  <section>
+    <form hx-post="{{ racine }}/demandes" hx-target="#zone-demande" hx-swap="innerHTML"
+          method="post" action="{{ racine }}/demandes">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      {% if requete_id %}<input type="hidden" name="requete_id" value="{{ requete_id }}">{% endif %}
+      <label for="console-texte" class="discret" style="font-weight:400">Requête (SELECT, ASK, CONSTRUCT ou DESCRIBE) sur la version en ligne</label>
+      <textarea id="console-texte" class="sparql" name="texte" rows="14" maxlength="20000" spellcheck="false">{{ texte }}</textarea>
+      <div class="actions" style="margin-top:.7rem">
+        <button class="principal" type="submit">Soumettre</button>
+        <a class="bouton" href="{{ racine }}/requetes/nouvelle" data-enregistrer="#console-texte">Enregistrer</a>
+      </div>
+    </form>
+    <div id="zone-demande">
+      {% if vivante %}
+      <div hx-get="{{ racine }}/demandes/{{ vivante.id }}" hx-trigger="load" hx-swap="outerHTML"></div>
+      {% endif %}
+    </div>
+  </section>
+  <aside>
+    <h2 style="margin-top:0">Exemples</h2>
+    <ul class="exemples">
+      {% for t, q in exemples %}
+      <li><a href="{{ racine }}/console?exemple={{ loop.index0 }}" data-exemple="ex-{{ loop.index0 }}">{{ t }}</a>
+          <template id="ex-{{ loop.index0 }}">{{ q }}</template></li>
+      {% endfor %}
+    </ul>
+    <h2>La règle de la file</h2>
+    <ul class="regles">
+      <li>Les demandes sont servies dans leur ordre d'arrivée, deux à la fois.</li>
+      <li>Chacune est limitée à 30 s et à 10 000 lignes.</li>
+      <li>Une seule demande en attente ou en cours par visiteur.</li>
+      <li>Au plus 50 demandes en attente.</li>
+      <li>Une demande se modifie ou s'annule tant qu'elle attend.</li>
+    </ul>
+  </aside>
+</div>
+{% endblock %}

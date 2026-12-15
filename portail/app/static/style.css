@@ -1,0 +1,112 @@
+/* Portail MemeAtlas — couleurs des devoirs (commun.tex) */
+:root {
+  --encre: #2B2F36; --trait: #8A93A0; --fond: #EEF1F5; --accent: #3987E5;
+  --refus: #C0392B; --ok: #1E8A5A; --attente: #B7791F;
+  --rayon: 6px;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--encre);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: #fff; line-height: 1.45; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code, pre, .mono { font-family: ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace; font-size: .88em; }
+
+/* En-tête */
+.entete { background: var(--fond); border-bottom: 1px solid #dde2ea; }
+.entete .barre { max-width: 1180px; margin: 0 auto; padding: .7rem 1.2rem;
+  display: flex; align-items: center; gap: 2rem; }
+.marque { font-weight: 700; font-size: 1.15rem; color: var(--encre); }
+.marque small { font-weight: 400; color: var(--trait); margin-left: .4rem; font-size: .8rem; }
+nav.onglets { display: flex; gap: 1.4rem; flex: 1; }
+nav.onglets a { color: var(--encre); padding: .3rem 0; border-bottom: 2px solid transparent; }
+nav.onglets a.actif { color: var(--accent); border-bottom-color: var(--accent); }
+.version-badge { font-size: .85rem; color: var(--ok); white-space: nowrap; }
+.version-badge.aucune { color: var(--refus); }
+
+main { max-width: 1180px; margin: 0 auto; padding: 1.4rem 1.2rem 3rem; }
+h1 { font-size: 1.35rem; margin: 0 0 1rem; }
+h2 { font-size: 1.1rem; margin: 1.8rem 0 .7rem; }
+.discret { color: var(--trait); font-size: .9rem; }
+.pied { max-width: 1180px; margin: 0 auto; padding: 1rem 1.2rem 2rem; color: var(--trait);
+  font-size: .8rem; border-top: 1px solid var(--fond); }
+
+/* Formulaires */
+input[type=text], input[type=search], select, textarea {
+  font: inherit; padding: .45rem .6rem; border: 1px solid var(--trait); border-radius: var(--rayon);
+  background: #fff; color: var(--encre); }
+textarea { width: 100%; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88rem; }
+label { font-weight: 600; font-size: .9rem; display: block; margin: .8rem 0 .3rem; }
+.ligne-form { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
+.ligne-form input[type=search] { flex: 1; min-width: 220px; }
+button, .bouton {
+  font: inherit; font-size: .9rem; padding: .42rem .9rem; border-radius: var(--rayon);
+  border: 1px solid var(--encre); background: var(--fond); color: var(--encre); cursor: pointer;
+  display: inline-block; line-height: 1.3; }
+button:hover, .bouton:hover { background: #e2e7ee; text-decoration: none; }
+button.principal { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.principal:hover { background: #2a74cc; }
+button.danger { border-color: var(--refus); color: var(--refus); background: #fff; }
+button[disabled], button.interdit { color: #b4bac4; border-color: #d5dae1; background: #fff;
+  cursor: not-allowed; }
+form.inline { display: inline; }
+.actions { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+
+/* Messages */
+.message { padding: .65rem .9rem; border-radius: var(--rayon); margin: .8rem 0; }
+.message.ok { background: #e6f4ed; color: var(--ok); }
+.message.refus { background: #fbeceb; color: var(--refus); }
+.message.info { background: var(--fond); }
+.message .position { font-weight: 700; }
+
+/* Pastilles de statut */
+.pastille { display: inline-block; padding: .05rem .55rem; border-radius: 999px; font-size: .78rem;
+  border: 1px solid currentColor; white-space: nowrap; }
+.s-recue, .s-en_attente { color: var(--attente); }
+.s-verifiee, .s-terminee { color: var(--ok); }
+.s-rejetee, .s-echouee { color: var(--refus); }
+.s-en_ligne, .s-en_cours { color: var(--accent); }
+.s-retiree, .s-annulee { color: var(--trait); }
+
+/* Listes, tableaux */
+table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+th, td { text-align: left; padding: .4rem .55rem; border-bottom: 1px solid #e3e7ee; vertical-align: top; }
+th { font-weight: 600; background: var(--fond); }
+table.resultats td { font-size: .85rem; max-width: 420px; overflow-wrap: anywhere; }
+.defile { overflow-x: auto; max-height: 560px; overflow-y: auto; border: 1px solid #e3e7ee;
+  border-radius: var(--rayon); }
+.defile table th { position: sticky; top: 0; }
+.liste-resultats { list-style: none; padding: 0; margin: 0; }
+.liste-resultats li { display: flex; justify-content: space-between; gap: 1rem;
+  padding: .55rem 0; border-bottom: 1px solid #e3e7ee; }
+.liste-resultats .titre { font-weight: 600; }
+.iri { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .85em; }
+.lit { }
+.lang, .dt { color: var(--trait); font-size: .8em; margin-left: .2em; }
+.vide { color: #c3c8cf; }
+.quote { color: #6b4fa0; }
+
+/* Console */
+.grille-console { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 1.4rem; }
+@media (max-width: 900px) { .grille-console { grid-template-columns: 1fr; } }
+.exemples { list-style: none; padding: 0; margin: 0; font-size: .9rem; }
+.exemples li { margin: .35rem 0; }
+.panneau { border: 1px solid #dde2ea; border-radius: var(--rayon); padding: .9rem 1rem; margin-top: 1rem; }
+.panneau.vivant { border-color: var(--accent); }
+.etat-file { font-size: .85rem; color: var(--trait); }
+.hote-yasqe .yasqe .CodeMirror { border: 1px solid var(--trait); border-radius: var(--rayon); font-size: .88rem; }
+.regles { font-size: .85rem; color: var(--trait); padding-left: 1.1rem; }
+.regles li { margin: .2rem 0; }
+
+/* Fiche */
+dl.fiche { display: grid; grid-template-columns: 160px 1fr; gap: .45rem 1rem; }
+dl.fiche dt { color: var(--trait); }
+dl.fiche dd { margin: 0; }
+.etiquette { display: inline-block; background: var(--fond); border-radius: 4px; padding: 0 .45rem;
+  margin: 0 .25rem .25rem 0; font-size: .82rem; }
+
+.filtres { display: flex; gap: .4rem; flex-wrap: wrap; margin: 0 0 1rem; }
+.filtres a { padding: .2rem .7rem; border: 1px solid #d5dae1; border-radius: 999px; font-size: .85rem;
+  color: var(--encre); }
+.filtres a.actif { border-color: var(--accent); color: var(--accent); }
+.raison { font-size: .85rem; color: var(--refus); }

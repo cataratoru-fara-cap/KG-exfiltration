@@ -1,0 +1,29 @@
+{
+  "build_id": "kg_20261215T133425Z_mock",
+  "stamps": {
+    "build_id": "kg_20261215T133425Z_mock",
+    "kg_version": "7.1.0",
+    "mock": true,
+    "generated_at": "2026-12-15T13:34:25.574731+00:00"
+  },
+  "counts": {
+    "nodes": null,
+    "edges": null,
+    "nodes_by_kind": {
+      "frame": 700
+    },
+    "edges_by_type": {},
+    "triples": 14232
+  },
+  "view_filters": {
+    "exclude_kinds": [],
+    "top_tags": 0
+  },
+  "files": {
+    "graph.nt": {
+      "path": "graph.nt",
+      "triples": 14232,
+      "sha256": "3de6bc1d5b1e781e64d85f1ef4898a5e3aee3834410a882a477c3ef522f97b8b"
+    }
+  }
+}

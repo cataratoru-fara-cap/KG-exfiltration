@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block titre %}Versions{% endblock %}
+{% block contenu %}
+<div class="actions" style="justify-content:space-between">
+  <h1 style="margin:0">Versions</h1>
+  <span class="etat-file">File : {{ etat.en_cours }} en cours · {{ etat.en_attente }} en attente (max. {{ etat.max }})</span>
+</div>
+{% if message %}<div class="message ok">{{ message }}</div>{% endif %}
+{% if erreur %}<div class="message refus" role="alert">{{ erreur }}</div>{% endif %}
+
+<nav class="filtres" aria-label="Filtrer par statut" style="margin-top:1rem">
+  <a href="{{ racine }}/admin/versions" class="{{ 'actif' if not statut }}">Statut : toutes</a>
+  {% for s, l in libelles.items() %}
+  <a href="{{ racine }}/admin/versions?statut={{ s }}" class="{{ 'actif' if s == statut }}">{{ l }}</a>
+  {% endfor %}
+</nav>
+
+{% if versions %}
+<table>
+  <thead><tr><th>Version</th><th>Statut</th><th>Triplets</th><th>Taille</th><th>Reçue le</th><th></th></tr></thead>
+  <tbody>
+  {% for v in versions %}
+  {% set r = raisons[v.id] %}
+  <tr>
+    <td><strong>{{ v.numero }}</strong><br><span class="discret mono">{{ v.build_id }}</span></td>
+    <td><span class="pastille s-{{ v.statut }}">{{ v.statut | statut_version }}</span>
+        {% if v.statut == 'retiree' and not v.chargee %}<br><span class="discret">déchargée</span>{% endif %}
+        {% if v.raison_rejet %}<div class="raison">{{ v.raison_rejet }}</div>{% endif %}</td>
+    <td>{{ v.triplets_charges | nombre if v.triplets_charges is not none else v.triplets_annonces | nombre ~ ' annoncés' }}</td>
+    <td>{{ v.taille_octets | taille }}</td>
+    <td class="discret">{{ v.recue_le | date_fr }}{% if v.en_ligne_le %}<br>en ligne le {{ v.en_ligne_le | date_fr }}{% endif %}</td>
+    <td>
+      <div class="actions" style="justify-content:flex-end">
+        <form class="inline" method="post" action="{{ racine }}/admin/versions/{{ v.id }}/en-ligne">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          {% if r.mettre_en_ligne %}
+            <button type="submit" class="interdit" title="{{ r.mettre_en_ligne }}">{{ 'Rétablir' if v.statut == 'retiree' else 'Mettre en ligne' }}</button>
+          {% else %}
+            <button type="submit" class="principal" data-confirmer="Mettre la version {{ v.numero }} en ligne ? La version actuelle sera retirée.">{{ 'Rétablir' if v.statut == 'retiree' else 'Mettre en ligne' }}</button>
+          {% endif %}
+        </form>
+        <form class="inline" method="post" action="{{ racine }}/admin/versions/{{ v.id }}/supprimer">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          {% if r.supprimer %}
+            <button type="submit" class="interdit" title="{{ r.supprimer }}">Supprimer</button>
+          {% else %}
+            <button type="submit" class="danger" data-confirmer="Supprimer la version {{ v.numero }} et son fichier ?">Supprimer</button>
+          {% endif %}
+        </form>
+      </div>
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p class="discret">Grisé : action interdite par une règle ; le bouton en donne la raison au survol (et au clic).</p>
+{% else %}
+<p class="discret">Aucune version{{ ' « ' ~ libelles[statut] ~ ' »' if statut }}.</p>
+{% endif %}
+
+<h2>La file en ce moment</h2>
+{% if demandes %}
+<table>
+  <thead><tr><th>N°</th><th>Statut</th><th>Forme</th><th>Soumise le</th><th>Commencée le</th><th>Version</th></tr></thead>
+  <tbody>
+  {% for d in demandes %}
+  <tr><td>{{ d.id }}</td><td><span class="pastille s-{{ d.statut }}">{{ d.statut | statut_demande }}</span></td>
+      <td>{{ d.forme }}</td><td class="discret">{{ d.soumise_le | date_fr }}</td>
+      <td class="discret">{{ d.commencee_le | date_fr if d.commencee_le else '—' }}</td><td>{{ d.numero_version or '—' }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<p class="discret">La file est vide.</p>{% endif %}
+{% endblock %}

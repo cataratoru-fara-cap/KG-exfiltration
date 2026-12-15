@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block titre %}Mes requêtes{% endblock %}
+{% block contenu %}
+<h1>Ma demande et mes requêtes</h1>
+{% if message %}<div class="message ok">{{ message }}</div>{% endif %}
+{% if erreur %}<div class="message refus" role="alert">{{ erreur }}</div>{% endif %}
+
+{% if vivante %}
+  <div hx-get="{{ racine }}/demandes/{{ vivante.id }}" hx-trigger="load" hx-swap="outerHTML">
+    <div class="panneau vivant">Demande n° {{ vivante.id }} — {{ vivante.statut | statut_demande }}</div>
+  </div>
+{% else %}
+  <p class="discret">Vous n'avez pas de demande en attente ni en cours.</p>
+{% endif %}
+
+<h2>Requêtes enregistrées</h2>
+{% if requetes %}
+<table>
+  <thead><tr><th>Titre</th><th>Modifiée le</th><th></th></tr></thead>
+  <tbody>
+  {% for r in requetes %}
+  <tr>
+    <td><a href="{{ racine }}/requetes/{{ r.id }}"><strong>{{ r.titre }}</strong></a>
+        {% if r.description %}<br><span class="discret">{{ r.description }}</span>{% endif %}</td>
+    <td class="discret">{{ r.modifiee_le | date_fr }}</td>
+    <td>
+      <div class="actions" style="justify-content:flex-end">
+        <form class="inline" method="post" action="{{ racine }}/requetes/{{ r.id }}/soumettre">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button type="submit" class="principal">Soumettre</button>
+        </form>
+        <a class="bouton" href="{{ racine }}/console?requete={{ r.id }}">Ouvrir</a>
+        <a class="bouton" href="{{ racine }}/requetes/{{ r.id }}">Modifier</a>
+        <form class="inline" method="post" action="{{ racine }}/requetes/{{ r.id }}/supprimer">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button type="submit" class="danger" data-confirmer="Supprimer « {{ r.titre }} » ? Les demandes passées garderont leur texte.">Supprimer</button>
+        </form>
+      </div>
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="discret">Aucune requête enregistrée.</p>
+{% endif %}
+<p><a class="bouton" href="{{ racine }}/requetes/nouvelle">Nouvelle requête</a></p>
+
+{% if demandes %}
+<h2>Mes dernières demandes</h2>
+<table>
+  <thead><tr><th>N°</th><th>Statut</th><th>Requête</th><th>Soumise le</th><th>Version</th><th>Lignes</th></tr></thead>
+  <tbody>
+  {% for d in demandes %}
+  <tr>
+    <td><a href="{{ racine }}/demandes/{{ d.id }}">{{ d.id }}</a></td>
+    <td><span class="pastille s-{{ d.statut }}">{{ d.statut | statut_demande }}</span></td>
+    <td>{% if d.titre_requete %}{{ d.titre_requete }}{% else %}<span class="mono discret">{{ d.texte_sparql | replace('\n', ' ') | truncate(70) }}</span>{% endif %}</td>
+    <td class="discret">{{ d.soumise_le | date_fr }}</td>
+    <td>{{ d.numero_version or '—' }}</td>
+    <td>{{ d.lignes | nombre }}{% if d.tronque %} (tronqué){% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block titre %}{{ 'Modifier une requête' if r else 'Nouvelle requête' }}{% endblock %}
+{% block contenu %}
+<p class="discret"><a href="{{ racine }}/mes-requetes">← Mes requêtes</a></p>
+<h1>{{ 'Modifier « ' ~ r.titre ~ ' »' if r else 'Nouvelle requête' }}</h1>
+{% if r %}<p class="discret">Créée le {{ r.creee_le | date_fr }} · modifiée le {{ r.modifiee_le | date_fr }}</p>{% endif %}
+{% for e in erreurs %}<div class="message refus" role="alert">{{ e }}</div>{% endfor %}
+<form method="post" action="{{ racine }}/requetes{{ '/' ~ r.id if r }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label for="titre">Titre (3 à 100 caractères)</label>
+  <input type="text" id="titre" name="titre" value="{{ valeurs.titre }}" maxlength="100" style="width:100%">
+  <label for="description">Description (facultative)</label>
+  <input type="text" id="description" name="description" value="{{ valeurs.description }}" maxlength="1000" style="width:100%">
+  <label for="texte">Texte SPARQL</label>
+  <textarea id="texte" class="sparql" name="texte_sparql" rows="14" maxlength="20000" spellcheck="false">{{ valeurs.texte_sparql }}</textarea>
+  <div class="actions" style="margin-top:.8rem">
+    <button class="principal" type="submit">Enregistrer</button>
+    <a class="bouton" href="{{ racine }}/mes-requetes">Annuler</a>
+  </div>
+</form>
+{% endblock %}

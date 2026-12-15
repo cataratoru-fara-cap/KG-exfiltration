@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block titre %}Erreur {{ code }}{% endblock %}
+{% block contenu %}
+<h1>{{ 'Page introuvable' if code == 404 else 'Action impossible' }}</h1>
+<div class="message refus">{{ message }}</div>
+<p><a href="{{ racine }}/">Revenir à la recherche</a></p>
+{% endblock %}

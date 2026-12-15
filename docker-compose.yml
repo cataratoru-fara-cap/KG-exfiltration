@@ -1,0 +1,97 @@
+# MemeAtlas en accès public — le portail (devoir 2, section 4).
+#
+#   nginx ─► app (FastAPI) ─► postgres  (données, file)
+#                         └─► fuseki    (lecture seule pour le public)
+#   worker ×2  : la file des demandes, deux à la fois (E9)
+#   verificateur : vérifie les versions reçues (E2)
+#
+# Only nginx is published. Fuseki and PostgreSQL sit on an internal network with
+# no route to the outside.
+name: memeatlas-portail
+
+x-portail: &portail
+  build: ./portail
+  image: memeatlas-portail:latest
+  env_file: .env
+  environment:
+    DATABASE_URL: postgresql://portail:${POSTGRES_PASSWORD}@postgres:5432/portail
+    FUSEKI_URL: http://fuseki:3030
+  volumes:
+    - portail-data:/data
+  restart: unless-stopped
+  depends_on:
+    postgres: { condition: service_healthy }
+    fuseki: { condition: service_healthy }
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: portail
+      POSTGRES_USER: portail
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    networks: [interne]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U portail -d portail"]
+      interval: 3s
+      retries: 30
+    restart: unless-stopped
+
+  fuseki:
+    build: ./fuseki
+    image: memeatlas-fuseki:5.1.0
+    environment:
+      FUSEKI_ADMIN_PASSWORD: ${FUSEKI_ADMIN_PASSWORD:?set FUSEKI_ADMIN_PASSWORD in .env}
+      FUSEKI_QUERY_TIMEOUT_MS: ${FUSEKI_QUERY_TIMEOUT_MS:-30000}
+      JVM_ARGS: ${FUSEKI_JVM_ARGS:--Xmx2g}
+    volumes:
+      - fuseki-data:/fuseki
+    networks: [interne]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:3030/$$/ping"]
+      interval: 3s
+      retries: 40
+    restart: unless-stopped
+
+  app:
+    <<: *portail
+    networks: [interne, public]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/sante')"]
+      interval: 5s
+      retries: 20
+
+  worker:
+    <<: *portail
+    command: ["python", "-m", "app.worker"]
+    deploy:
+      replicas: 2          # deux demandes à la fois, jamais plus (E9)
+    networks: [interne]
+
+  verificateur:
+    <<: *portail
+    command: ["python", "-m", "app.verificateur"]
+    networks: [interne]
+
+  nginx:
+    image: nginx:1.27-alpine
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "${PORTAIL_BIND:-127.0.0.1}:${PORTAIL_PORT:-8080}:80"
+    networks: [public]
+    depends_on:
+      app: { condition: service_healthy }
+    restart: unless-stopped
+
+networks:
+  interne:
+    internal: true
+  public: {}
+
+volumes:
+  pg-data:
+  fuseki-data:
+  portail-data:

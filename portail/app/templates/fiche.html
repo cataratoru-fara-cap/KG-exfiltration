@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block titre %}{{ f.titre }}{% endblock %}
+{% block contenu %}
+<p class="discret"><a href="{{ racine }}/">← Rechercher</a></p>
+<h1>{{ f.titre }}</h1>
+<dl class="fiche">
+  <dt>Catégorie</dt><dd>{{ libelles.get(f.categorie, f.categorie or '—') }}</dd>
+  <dt>Année</dt><dd>{{ f.annee or '—' }}</dd>
+  <dt>Origine</dt><dd>{{ f.origine or '—' }}</dd>
+  <dt>Know Your Meme</dt><dd>{% if f.iri.startswith('https://') %}<a href="{{ f.iri }}" rel="noopener noreferrer" target="_blank">{{ f.iri }}</a>{% else %}{{ f.iri }}{% endif %}</dd>
+  <dt>Wikidata</dt><dd>{% if f.wikidata and f.wikidata.startswith('http://www.wikidata.org/') %}<a href="{{ f.wikidata }}" rel="noopener noreferrer" target="_blank">{{ f.wikidata_label or f.wikidata }} ({{ f.wikidata.rsplit('/', 1)[-1] }})</a>{% else %}<span class="vide">aucun élément lié</span>{% endif %}</dd>
+  <dt>Étiquettes</dt><dd>{% for t in f.etiquettes %}<span class="etiquette">{{ t }}</span>{% else %}<span class="vide">—</span>{% endfor %}</dd>
+  {% if f.a_propos %}<dt>À propos</dt><dd>{{ f.a_propos }}</dd>{% endif %}
+  <dt>Identifiant</dt><dd><code>{{ f.iri }}</code></dd>
+</dl>
+<h2>Interroger cette fiche</h2>
+<pre class="panneau mono">{{ exemple }}</pre>
+<a class="bouton" href="{{ racine }}/console?texte={{ exemple | urlencode }}">Ouvrir dans la console</a>
+{% if serie %}
+<h2>Fiches voisines</h2>
+<ul class="liste-resultats">
+{% for s in serie %}<li><a href="{{ racine }}/fiche?iri={{ s.iri | urlencode }}">{{ s.titre }}</a></li>{% endfor %}
+</ul>
+{% endif %}
+{% endblock %}
