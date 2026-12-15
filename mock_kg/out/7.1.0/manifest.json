@@ -1,10 +1,10 @@
 {
-  "build_id": "kg_20261215T133425Z_mock",
+  "build_id": "kg_20261215T141354Z_mock",
   "stamps": {
-    "build_id": "kg_20261215T133425Z_mock",
+    "build_id": "kg_20261215T141354Z_mock",
     "kg_version": "7.1.0",
     "mock": true,
-    "generated_at": "2026-12-15T13:34:25.574731+00:00"
+    "generated_at": "2026-12-15T14:13:54.697445+00:00"
   },
   "counts": {
     "nodes": null,

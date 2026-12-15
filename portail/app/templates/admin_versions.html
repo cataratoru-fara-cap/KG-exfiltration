@@ -27,8 +27,8 @@
         {% if v.statut == 'retiree' and not v.chargee %}<br><span class="discret">déchargée</span>{% endif %}
         {% if v.raison_rejet %}<div class="raison">{{ v.raison_rejet }}</div>{% endif %}</td>
     <td>{{ v.triplets_charges | nombre if v.triplets_charges is not none else v.triplets_annonces | nombre ~ ' annoncés' }}</td>
-    <td>{{ v.taille_octets | taille }}</td>
-    <td class="discret">{{ v.recue_le | date_fr }}{% if v.en_ligne_le %}<br>en ligne le {{ v.en_ligne_le | date_fr }}{% endif %}</td>
+    <td class="nowrap">{{ v.taille_octets | taille }}</td>
+    <td class="discret nowrap">{{ v.recue_le | date_fr }}{% if v.en_ligne_le %}<br>en ligne le {{ v.en_ligne_le | date_fr }}{% endif %}</td>
     <td>
       <div class="actions" style="justify-content:flex-end">
         <form class="inline" method="post" action="{{ racine }}/admin/versions/{{ v.id }}/en-ligne">

@@ -110,3 +110,7 @@ dl.fiche dd { margin: 0; }
   color: var(--encre); }
 .filtres a.actif { border-color: var(--accent); color: var(--accent); }
 .raison { font-size: .85rem; color: var(--refus); }
+
+/* Tableaux : pas de retour à la ligne dans les actions, dates et tailles */
+td .actions { flex-wrap: nowrap; }
+td.nowrap, td:last-child { white-space: nowrap; }

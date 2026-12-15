@@ -9,7 +9,7 @@
       <input type="hidden" name="csrf" value="{{ csrf }}">
       {% if requete_id %}<input type="hidden" name="requete_id" value="{{ requete_id }}">{% endif %}
       <label for="console-texte" class="discret" style="font-weight:400">Requête (SELECT, ASK, CONSTRUCT ou DESCRIBE) sur la version en ligne</label>
-      <textarea id="console-texte" class="sparql" name="texte" rows="14" maxlength="20000" spellcheck="false">{{ texte }}</textarea>
+      <textarea id="console-texte" class="sparql" name="texte" rows="14" maxlength="20000" spellcheck="false" data-hauteur="420px">{{ texte }}</textarea>
       <div class="actions" style="margin-top:.7rem">
         <button class="principal" type="submit">Soumettre</button>
         <a class="bouton" href="{{ racine }}/requetes/nouvelle" data-enregistrer="#console-texte">Enregistrer</a>

@@ -41,7 +41,7 @@ def _abrege(iri: str) -> str:
     for base, p in sorted(PREFIXES.items(), key=lambda x: -len(x[0])):
         if iri.startswith(base) and re.fullmatch(r"[\w.\-/]*", iri[len(base):]):
             return f"{p}:{iri[len(base):]}"
-    return f"<{iri}>"
+    return iri
 
 
 def terme(t: str, racine: str = "") -> Markup:
@@ -87,7 +87,8 @@ def taille(n: int | None) -> str:
         return "—"
     for unite in ("o", "Ko", "Mo", "Go"):
         if n < 1024 or unite == "Go":
-            return f"{n:.0f} {unite}" if unite == "o" else f"{n:.1f} {unite}".replace(".", ",")
+            return (f"{n:.0f}\u00a0{unite}" if unite == "o"
+                    else f"{n:.1f}\u00a0{unite}".replace(".", ","))
         n /= 1024
     return str(n)
 
