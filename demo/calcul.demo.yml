@@ -1,0 +1,9 @@
+# Single-laptop demo: Airflow reaches the portal only through the "internet"
+# network, at http://meme4.science/atlas, like the compute machine over HTTPS.
+services:
+  airflow:
+    networks: [default, internet]
+networks:
+  internet:
+    external: true
+    name: memeatlas-internet

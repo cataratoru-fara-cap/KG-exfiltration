@@ -1,0 +1,31 @@
+# The compute machine (sender side): Airflow running the monthly MemeAtlas build
+# (mocked) and kym_kg_mirror, which pushes each published build to the portal.
+# It only makes OUTGOING connections; its UI is bound to localhost.
+#
+#   install/sender.sh --url https://<portal>/atlas --token <PUBLISH_TOKEN>
+name: memeatlas-calcul
+
+services:
+  airflow:
+    build:
+      context: ..
+      dockerfile: compute/Dockerfile
+    image: ${REGISTRE:-memeatlas}/calcul:${TAG:-latest}
+    env_file: ${CALCUL_ENV_FILE:-.env}
+    environment:
+      AIRFLOW_VAR_PORTAIL_URL: ${PORTAIL_URL:?set PORTAIL_URL in compute/.env}
+      AIRFLOW_VAR_PUBLISH_TOKEN: ${PUBLISH_TOKEN:?set PUBLISH_TOKEN in compute/.env}
+    volumes:
+      - calcul-data:/opt/airflow/data
+    ports:
+      - "127.0.0.1:${AIRFLOW_PORT:-8081}:8080"
+    mem_limit: ${AIRFLOW_MEM:-2g}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 10s
+      retries: 30
+      start_period: 30s
+    restart: unless-stopped
+
+volumes:
+  calcul-data:

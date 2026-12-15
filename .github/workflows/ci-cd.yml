@@ -1,0 +1,144 @@
+# CI/CD of the MemeAtlas public portal and its compute-side sender.
+#
+#   every push / PR   test     tests/run.sh: E1–E12 on the portal
+#                     chaine   tests/chaine.sh: the whole chain, Airflow → upload → portal
+#   push to main      publish  images to GHCR (portail, fuseki, nginx, calcul), tagged
+#                              latest and sha-<commit>
+#                     deploy-recepteur  rolls the new images out on the machine that serves
+#                              the portal, through a self-hosted runner (see docs/DEMO.md)
+#                     deploy-emetteur   same for the sender machine (only if the repository
+#                              variable DEPLOY_EMETTEUR is "true")
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Portal (E1–E12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install httpx==0.28.1
+      - run: ./genere-env.sh
+      - name: End-to-end tests
+        run: tests/run.sh --fresh
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs --no-color --tail 200
+
+  chaine:
+    name: Whole chain (Airflow → portal)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: DAGs import cleanly
+        run: |
+          docker build -q -t memeatlas/calcul:latest -f compute/Dockerfile .
+          out=$(docker run --rm memeatlas/calcul:latest bash -c \
+                "airflow db migrate >/dev/null 2>&1 && airflow dags list-import-errors -o plain 2>/dev/null")
+          echo "$out"
+          ! echo "$out" | grep -q '/opt/airflow/dags'
+      - name: Chain test
+        run: |
+          ./genere-env.sh
+          tests/chaine.sh
+      - name: Logs on failure
+        if: failure()
+        run: |
+          docker compose logs --no-color --tail 100
+          docker compose -f compute/docker-compose.yml logs --no-color --tail 200
+
+  publish:
+    name: Publish images
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test, chaine]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - { image: portail, context: portail, file: portail/Dockerfile }
+          - { image: fuseki,  context: fuseki,  file: fuseki/Dockerfile }
+          - { image: nginx,   context: nginx,   file: nginx/Dockerfile }
+          - { image: calcul,  context: .,       file: compute/Dockerfile }
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "REGISTRE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          push: true
+          tags: |
+            ${{ env.REGISTRE }}/${{ matrix.image }}:latest
+            ${{ env.REGISTRE }}/${{ matrix.image }}:sha-${{ github.sha }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+
+  # Self-hosted runners: only ever on pushes to main, never on pull requests
+  # (see the security note in docs/DEMO.md).
+  deploy-recepteur:
+    name: Deploy the portal (receiver)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_RECEPTEUR == 'true'
+    needs: publish
+    runs-on: [self-hosted, memeatlas-recepteur]
+    environment: recepteur
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Roll out sha-${{ github.sha }}
+        run: install/receiver.sh --pull --update --tag "sha-${GITHUB_SHA}" --env "${{ vars.PORTAIL_ENV_FILE }}"
+      - name: Smoke test
+        run: |
+          url=$(grep -E '^URL_PUBLIQUE=' "${{ vars.PORTAIL_ENV_FILE }}" | cut -d= -f2-)
+          curl -fsS "${url:-http://127.0.0.1:8080/atlas}/sante"
+
+  deploy-emetteur:
+    name: Deploy the compute side (sender)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_EMETTEUR == 'true'
+    needs: publish
+    runs-on: [self-hosted, memeatlas-emetteur]
+    environment: emetteur
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Roll out sha-${{ github.sha }}
+        run: install/sender.sh --pull --tag "sha-${GITHUB_SHA}" --env "${{ vars.CALCUL_ENV_FILE }}"

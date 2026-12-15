@@ -261,6 +261,41 @@ def build(numero: str, frames: int, seed: int) -> Graph:
     return g
 
 
+def ecrire(numero: str, out_dir: str, frames: int = 800, seed: int = 42,
+           corrupt: str | None = None) -> dict:
+    """Write graph.nt + manifest.json into out_dir; return the manifest.
+    `corrupt` ("sha" or "triples") makes the manifest lie, to exercise rejection."""
+    g = build(numero, frames, seed)
+    os.makedirs(out_dir, exist_ok=True)
+    data = ("\n".join(g.lines) + "\n").encode("utf-8")
+    with open(os.path.join(out_dir, "graph.nt"), "wb") as fh:
+        fh.write(data)
+    sha = hashlib.sha256(data).hexdigest()
+    triples = len(g.lines)
+    if corrupt == "sha":
+        sha = hashlib.sha256(b"not the graph").hexdigest()
+    elif corrupt == "triples":
+        triples += 17
+
+    now = datetime.now(timezone.utc)
+    build_id = f"kg_{now.strftime('%Y%m%dT%H%M%SZ')}_mock"
+    n_frames = sum(1 for ln in g.lines if f"<{M4S}MediaFrame>" in ln)
+    manifest = {  # same keys as upstream serialize.write_build
+        "build_id": build_id,
+        "stamps": {"build_id": build_id, "kg_version": numero, "mock": True,
+                   "generated_at": now.isoformat()},
+        "counts": {"nodes": None, "edges": None, "nodes_by_kind": {"frame": n_frames},
+                   "edges_by_type": {}, "triples": triples},
+        "view_filters": {"exclude_kinds": [], "top_tags": 0},
+        "files": {"graph.nt": {"path": "graph.nt", "triples": triples, "sha256": sha}},
+    }
+    with open(os.path.join(out_dir, "manifest.json"), "w", encoding="utf-8") as fh:
+        json.dump(manifest, fh, indent=2)
+    manifest["_resume"] = (f"{out_dir}: {len(g.lines)} triples, {n_frames} frames"
+                           + (f" (manifest corrupted: {corrupt})" if corrupt else ""))
+    return manifest
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -271,37 +306,9 @@ def main() -> None:
                     help="write a manifest that will NOT match (to exercise rejection)")
     ap.add_argument("--out", default=os.path.join(os.path.dirname(__file__), "out"))
     args = ap.parse_args()
-
-    g = build(args.numero, args.frames, args.seed)
-    out_dir = os.path.join(args.out, args.numero)
-    os.makedirs(out_dir, exist_ok=True)
-    nt_path = os.path.join(out_dir, "graph.nt")
-    data = ("\n".join(g.lines) + "\n").encode("utf-8")
-    with open(nt_path, "wb") as fh:
-        fh.write(data)
-    sha = hashlib.sha256(data).hexdigest()
-    triples = len(g.lines)
-    if args.corrupt == "sha":
-        sha = hashlib.sha256(b"not the graph").hexdigest()
-    elif args.corrupt == "triples":
-        triples += 17
-
-    now = datetime.now(timezone.utc)
-    build_id = f"kg_{now.strftime('%Y%m%dT%H%M%SZ')}_mock"
-    frames = sum(1 for ln in g.lines if f"<{M4S}MediaFrame>" in ln)
-    manifest = {  # same keys as upstream serialize.write_build
-        "build_id": build_id,
-        "stamps": {"build_id": build_id, "kg_version": args.numero, "mock": True,
-                   "generated_at": now.isoformat()},
-        "counts": {"nodes": None, "edges": None, "nodes_by_kind": {"frame": frames},
-                   "edges_by_type": {}, "triples": triples},
-        "view_filters": {"exclude_kinds": [], "top_tags": 0},
-        "files": {"graph.nt": {"path": "graph.nt", "triples": triples, "sha256": sha}},
-    }
-    with open(os.path.join(out_dir, "manifest.json"), "w", encoding="utf-8") as fh:
-        json.dump(manifest, fh, indent=2)
-    print(f"{out_dir}: {len(g.lines)} triples, {frames} frames"
-          + (f" (manifest corrupted: {args.corrupt})" if args.corrupt else ""))
+    m = ecrire(args.numero, os.path.join(args.out, args.numero), args.frames, args.seed,
+               args.corrupt)
+    print(m["_resume"])
 
 
 if __name__ == "__main__":

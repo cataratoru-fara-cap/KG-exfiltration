@@ -1,0 +1,13 @@
+# Single-laptop demo: the portal's nginx also joins the "internet" network,
+# where it answers as meme4.science. PostgreSQL and Fuseki stay on the internal
+# network, out of the compute side's reach.
+services:
+  nginx:
+    networks:
+      public: {}
+      internet:
+        aliases: [meme4.science]
+networks:
+  internet:
+    external: true
+    name: memeatlas-internet

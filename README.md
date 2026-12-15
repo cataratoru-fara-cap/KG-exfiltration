@@ -71,6 +71,23 @@ compute machine ──HTTPS out──►  nginx ─► app (FastAPI) ─► Post
 | E12 | Saved queries | `/mes-requetes`, `routes/requetes.py` |
 | E13 | Isolate the compute machine; recovery | `sender/`: the connection goes out from the compute machine. Failed sends are journaled and retried with `--relancer`. |
 
+## Tests
+
+`tests/run.sh` checks E1–E12 and the sender's retry of failed sends (part of E13) end to end
+against the running stack. It starts the stack if needed and needs a `python3` with `httpx`
+(or `PYTHON=/path/to/python`).
+
+```sh
+tests/run.sh --fresh    # --fresh runs `docker compose down -v` first: it deletes all portal data
+```
+
+- `tests/e2e_versions.py` (E3–E6) drives the maintainer console through nginx.
+- `tests/e2e_public.py` (E7–E12) runs inside the `app` container and gives each simulated
+  visitor its own `X-Real-IP`. Through nginx, every local client would share 127.0.0.1 and
+  trip the one-request-per-address rule.
+
+A full run takes about two minutes; the 30 s timeout test accounts for most of it.
+
 ## Sending versions (compute side)
 
 `sender/envoyer.py` reads a build directory (`graph.nt` and `manifest.json`, as written by
@@ -79,18 +96,32 @@ number comes from `--numero` or `stamps.kg_version`. When a send fails, it is ap
 `envois_en_echec.jsonl` and the script exits non-zero; `envoyer.py --relancer` retries the
 journal.
 
-`sender/kym_kg_mirror_dag.py` is a drop-in Airflow DAG for upstream. It waits for `kym_kg`'s
-`publish` task, so a failed send never fails the publication. Copy `envoyer.py` to
-`airflow/dags/modules/portail/envoyer.py` and set the `PORTAIL_URL` and `PUBLISH_TOKEN` Airflow
-Variables. This DAG has not been run in Airflow.
+`compute/` is the compute machine as far as the portal is concerned: Airflow 3.2.2 (upstream's
+version) with a mock `kym_kg` DAG (build → verify → publish) and `kym_kg_mirror`, which runs on
+the Asset that `publish` emits and uploads the build with `envoyer.py`. To use the mirror in
+upstream, copy `compute/dags/kym_kg_mirror.py` and add
+`outlets=[Asset("memeatlas://kg/published")]` to upstream's `publish` task (see the DAG's
+docstring).
+
+## Demo, two-machine install and CI/CD
+
+See **[docs/DEMO.md](docs/DEMO.md)**:
+- `demo/demo.sh up` runs the whole chain on one laptop (~2 GB of RAM);
+- `install/receiver.sh` and `install/sender.sh` install the two sides on two machines, joined by
+  a Cloudflare quick tunnel;
+- `.github/workflows/ci-cd.yml` tests, runs the whole chain, publishes the images to GHCR, and
+  deploys through self-hosted runners.
+
+`tests/chaine.sh` tests the whole chain: an Airflow build, the upload, verification, a corrupted
+build rejected, and an outage with the journaled send delivered afterwards.
 
 ## Production notes
 
-- **TLS:** `nginx/nginx.conf` listens on plain HTTP. Terminate HTTPS there or upstream, and set
-  `COOKIE_SECURE=true`.
+- **TLS:** nginx listens on plain HTTP. Terminate HTTPS in front of it (the tunnel does, in
+  `install/receiver.sh`'s default mode) and set `COOKIE_SECURE=true`.
 - **Network:** the app trusts `X-Real-IP` because it can only be reached through nginx. Keep it
   that way.
-- **Memory:** Fuseki's heap is `FUSEKI_JVM_ARGS` (2 GB by default). The real graph (9.7 M
+- **Memory:** Fuseki's heap is `FUSEKI_JVM_ARGS` (1 GB by default, enough for the mock). The real graph (9.7 M
   triples, a 1.7 GB `graph.nt`) needs about 8 GB of RAM and 40 GB of disk for two loaded
   versions. Only the online version and the most recently retired one stay loaded.
 - **Upload size:** nginx accepts uploads up to 8 GB on `/atlas/api/` only.

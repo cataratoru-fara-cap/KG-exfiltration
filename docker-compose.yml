@@ -11,8 +11,8 @@ name: memeatlas-portail
 
 x-portail: &portail
   build: ./portail
-  image: memeatlas-portail:latest
-  env_file: .env
+  image: ${REGISTRE:-memeatlas}/portail:${TAG:-latest}
+  env_file: ${PORTAIL_ENV_FILE:-.env}
   environment:
     DATABASE_URL: postgresql://portail:${POSTGRES_PASSWORD}@postgres:5432/portail
     FUSEKI_URL: http://fuseki:3030
@@ -41,11 +41,12 @@ services:
 
   fuseki:
     build: ./fuseki
-    image: memeatlas-fuseki:5.1.0
+    image: ${REGISTRE:-memeatlas}/fuseki:${TAG:-latest}
     environment:
       FUSEKI_ADMIN_PASSWORD: ${FUSEKI_ADMIN_PASSWORD:?set FUSEKI_ADMIN_PASSWORD in .env}
       FUSEKI_QUERY_TIMEOUT_MS: ${FUSEKI_QUERY_TIMEOUT_MS:-30000}
-      JVM_ARGS: ${FUSEKI_JVM_ARGS:--Xmx2g}
+      JVM_ARGS: ${FUSEKI_JVM_ARGS:--Xmx1g}
+    mem_limit: ${FUSEKI_MEM:-1536m}
     volumes:
       - fuseki-data:/fuseki
     networks: [interne]
@@ -76,14 +77,25 @@ services:
     networks: [interne]
 
   nginx:
-    image: nginx:1.27-alpine
-    volumes:
-      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    build: ./nginx
+    image: ${REGISTRE:-memeatlas}/nginx:${TAG:-latest}
+    environment:
+      TRUST_CF_CONNECTING_IP: ${TRUST_CF_CONNECTING_IP:-false}
     ports:
       - "${PORTAIL_BIND:-127.0.0.1}:${PORTAIL_PORT:-8080}:80"
     networks: [public]
     depends_on:
       app: { condition: service_healthy }
+    restart: unless-stopped
+
+  # Public HTTPS address without opening a port: a Cloudflare quick tunnel
+  # (https://<random>.trycloudflare.com, no account). Only with --profile tunnel.
+  tunnel:
+    image: cloudflare/cloudflared:2025.11.1
+    command: ["tunnel", "--no-autoupdate", "--url", "http://nginx:80"]
+    profiles: [tunnel]
+    networks: [public]
+    depends_on: [nginx]
     restart: unless-stopped
 
 networks:

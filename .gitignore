@@ -3,3 +3,4 @@ mock_kg/out/
 sender/envois_en_echec.jsonl
 __pycache__/
 *.pyc
+compute/.env
