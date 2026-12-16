@@ -109,6 +109,8 @@ if step in ("all", "e8"):
     verifie(did is None and refus(h), f"DELETE : {refus(h)}")
     did, h = a.soumettre("LOAD <http://example.org/x>")
     verifie(did is None and refus(h), f"LOAD : {refus(h)}")
+    did, h = a.soumettre("SELECT * WHERE { SERVICE <https://query.wikidata.org/sparql> { ?s ?p ?o } }")
+    verifie(did is None and "SERVICE" in (refus(h) or ""), f"SERVICE : {refus(h)}")
     t = time.time()
     did, _ = a.soumettre(TRES_LENT)
     s, h = a.attendre(did, 90)

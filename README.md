@@ -12,6 +12,14 @@ uses the same vocabulary (IMKG's `m4s:` / `kym:`, MemeAtlas's `mk:`, Wikidata) a
 `manifest.json` format as the real builds. The portal cannot tell the two apart; a real build
 directory can be sent the same way.
 
+## Deliverables (Moodle, 10.01)
+
+| | |
+|---|---|
+| Report (LNCS) | [`rapport/rapport.pdf`](rapport/rapport.pdf), from `rapport/rapport.tex` (`make -C rapport`). **Section 6 waits for the test session.** |
+| Talk (10 min) | [`presentation/soutenance.html`](presentation/soutenance.html) (self-contained, offline) and `soutenance.pdf` (`make -C presentation`) |
+| Test session / demo | [`docs/SCENARIO-SEANCE.md`](docs/SCENARIO-SEANCE.md), with `demo/seance.sh` to prepare the sample data |
+
 ## Running it
 
 Requires Docker with Compose v2 and Python 3 with `httpx` (for the sender).

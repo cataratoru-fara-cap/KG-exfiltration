@@ -21,6 +21,9 @@
         showQueryButton: false,          // la soumission passe par la file, pas par YASQE
         consumeShareLink: null,
         createShareableLink: null,
+        // Yasqe's own checker does not know SPARQL-star (<< … >>) and flags valid
+        // queries: the server validates with Jena's parser and gives line and column.
+        syntaxErrorCheck: false,
         resizeable: true,
         editorHeight: ta.dataset.hauteur || "260px",
         readOnly: ta.readOnly ? "nocursor" : false,

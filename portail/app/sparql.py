@@ -103,6 +103,9 @@ def valider(texte: str) -> str:
         if m := _LIGNE_COLONNE.search(msg):
             ligne, colonne = int(m.group(1)), int(m.group(2))
         raise SparqlInvalide(_traduire(msg), ligne, colonne)
+    if "(service " in res.get("algebra", ""):
+        raise SparqlInvalide("SERVICE (requête fédérée vers un autre point d'accès) n'est pas "
+                             "autorisé : le portail n'interroge que la version en ligne.")
     formatee = _PROLOGUE.sub("", res.get("formatted", ""), count=1).lstrip()
     forme = formatee.split(None, 1)[0].upper() if formatee else ""
     if forme not in FORMES:

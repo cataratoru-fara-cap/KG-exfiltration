@@ -1,0 +1,633 @@
+% Rapport final — Programmation Web, projet 2026–2027.
+% Format LNCS (llncs.cls, Springer, version 2.26, copié de CTAN).
+%   make            → rapport.pdf
+% La section 6 (séance de tests) attend la séance : les marques \afaire{…} en rouge
+% indiquent ce qui reste à compléter (voir docs/SCENARIO-SEANCE.md, partie D.3).
+\documentclass[runningheads]{llncs}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,shapes.multipart,calc}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{encre}{HTML}{2B2F36}
+\definecolor{trait}{HTML}{8A93A0}
+\definecolor{fond}{HTML}{EEF1F5}
+\definecolor{accent}{HTML}{3987E5}
+\definecolor{refus}{HTML}{C0392B}
+\definecolor{ok}{HTML}{1E8A5A}
+
+% Ce qui reste à compléter après la séance de tests : impossible à manquer.
+\newcommand{\afaire}[1]{\textcolor{refus}{\textbf{[À compléter : #1]}}}
+
+\lstdefinestyle{sql}{language=SQL, basicstyle=\ttfamily\scriptsize, keywordstyle=\color{accent}\bfseries,
+  commentstyle=\color{trait}\itshape, columns=fullflexible, keepspaces=true, frame=lines,
+  framerule=0.3pt, rulecolor=\color{trait}, aboveskip=6pt, belowskip=4pt,
+  morekeywords={SKIP,LOCKED,RETURNING,CONFLICT,partial}, upquote=true,
+  literate={é}{{\'e}}1 {è}{{\`e}}1 {à}{{\`a}}1 {ç}{{\c{c}}}1}
+\lstset{style=sql}
+
+\renewcommand\keywordname{{\bfseries Mots-clés}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\begin{document}
+
+\title{MemeAtlas en accès public\thanks{Code : \url{https://github.com/cataratoru-fara-cap/KG-exfiltration}.}}
+\subtitle{Un miroir sûr d'un graphe de connaissances, servi dans l'ordre d'arrivée}
+\titlerunning{MemeAtlas en accès public}
+\author{Cristian Gabriel Vaireanu}
+\authorrunning{C.\,G. Vaireanu}
+\institute{Programmation Web, projet 2026--2027\\ \email{gabivaireanu@gmail.com}}
+
+\maketitle
+
+\begin{abstract}
+MemeAtlas est un graphe de connaissances sur les mèmes Internet (23\,477 fiches de Know Your Meme,
+9,7 millions de triplets RDF), reconstruit chaque mois sur une machine de laboratoire accessible par
+le seul VPN de l'INSA. Ce projet le rend interrogeable par des chercheurs extérieurs sans exposer
+cette machine : un portail public, sur une autre machine, reçoit chaque version du graphe, la
+vérifie, la met en ligne, et sert les requêtes SPARQL dans leur ordre d'arrivée, deux à la fois,
+sans compte. La règle de la file est portée par la base de données elle-même (index uniques
+partiels, verrous consultatifs, \texttt{SKIP LOCKED}). L'infrastructure d'origine n'étant plus
+accessible, toute la chaîne --- construction mensuelle dans Airflow, envoi, vérification,
+publication --- tourne sur un graphe fictif dans le même vocabulaire, sur un seul ordinateur, et
+est vérifiée par des tests de bout en bout et une intégration continue.
+\keywords{Graphe de connaissances \and SPARQL \and File d'attente \and FastAPI \and PostgreSQL \and Apache Jena Fuseki}
+\end{abstract}
+
+% ============================================================================
+\section{Le problème et ses utilisateurs}\label{sec:probleme}
+
+MemeAtlas étend IMKG~\cite{tommasini2023imkg}, le graphe de connaissances des mèmes Internet :
+chaque fiche de Know Your Meme~\cite{kym} devient un \emph{media frame} décrit dans le vocabulaire
+d'IMKG (espaces de noms \texttt{m4s:}, \texttt{kym:}), complété par celui de MemeAtlas
+(\texttt{mk:}) et relié à Wikidata. La version 7.2.0 compte 23\,477 fiches, environ 1,03 million de
+nœuds et 9,7 millions de triplets, dont des annotations RDF-star~\cite{rdfstar} (le texte d'une
+citation porté par l'arête citée).
+
+Le graphe est reconstruit chaque mois par une chaîne Airflow sur une machine de calcul du
+laboratoire, joignable par le seul VPN de l'INSA. Rien ne peut y être exposé à Internet : un
+chercheur extérieur ne peut pas interroger le graphe, et l'exposer livrerait la machine de calcul
+à un déni de service.
+
+\paragraph{Les utilisateurs.} L'utilisateur principal est un \textbf{chercheur extérieur} qui
+étudie les mèmes : il cherche une fiche, écrit des requêtes SPARQL~\cite{sparql11query}, les
+enregistre et les resoumet, sans créer de compte. Le secondaire est le \textbf{mainteneur} de
+MemeAtlas, qui publie chaque version et décide de celle qui est en ligne.
+
+\paragraph{La réponse.} Un portail public, à l'adresse \texttt{meme4.science} (le domaine d'IMKG,
+où vivent déjà les identifiants du graphe), sur une autre machine que la machine de calcul :
+\begin{itemize}
+\item la machine de calcul lui \emph{envoie} chaque version : la connexion part d'elle, aucune
+  connexion n'entre chez elle ;
+\item le portail vérifie la version (somme SHA-256, nombre de triplets) avant que le mainteneur ne
+  la mette en ligne ;
+\item il sert les requêtes dans leur ordre d'arrivée, deux à la fois : le serveur RDF n'exécute
+  jamais plus de deux requêtes ;
+\item attaqué, il n'atteint pas la machine de calcul et se reconstruit à partir de la dernière
+  version.
+\end{itemize}
+
+\paragraph{Un graphe fictif.} L'accès à l'infrastructure de MemeAtlas a été perdu pendant le
+projet. Le portail a donc été développé et testé avec un \emph{graphe fictif} produit par
+\texttt{mock\_kg/generate.py} : quelques centaines de fiches, réelles (Doge, Cheems, \emph{One
+Does Not Simply Walk into Mordor}\ldots) ou générées, dans le même vocabulaire, avec des
+annotations RDF-star et un \texttt{manifest.json} aux mêmes clés que celui de la vraie chaîne. Le
+portail ne fait pas la différence : une vraie version s'envoie de la même façon.
+
+% ============================================================================
+\section{Les exigences}\label{sec:exigences}
+
+Le devoir~2 fixait treize exigences, chacune avec un critère d'acceptation vérifiable. Le
+tableau~\ref{tab:exigences} les résume avec leur état à la remise. Les colonnes « Test » renvoient
+aux scripts de la section~\ref{sec:verif} : \texttt{run} pour \texttt{tests/run.sh}, \texttt{chaîne}
+pour \texttt{tests/chaine.sh}.
+
+\begin{table}[t]
+\caption{Les exigences du devoir 2 et leur état.}\label{tab:exigences}
+\centering\scriptsize
+\begin{tabularx}{\textwidth}{@{}l Y l l@{}}
+\toprule
+& Exigence (critère abrégé) & État & Test\\
+\midrule
+E1 & Recevoir une version (jeton valide ; jeton invalide : rien n'est enregistré) & réalisée & run, chaîne\\
+E2 & Vérifier (SHA-256, nombre de triplets ; la raison donne l'attendu et l'obtenu) & réalisée & run, chaîne\\
+E3 & Mettre en ligne une version vérifiée, la précédente est retirée (règle) & réalisée & run\\
+E4 & Revenir à la version retirée le plus récemment, encore chargée & réalisée & run\\
+E5 & Refuser la suppression de la version en ligne (règle) & réalisée & run\\
+E6 & Lister et filtrer les versions par statut & réalisée & run\\
+E7 & Chercher un mème, filtrer par catégorie et par année, ouvrir sa fiche & réalisée & run\\
+E8 & Soumettre du SPARQL : validation, position, 30\,s, 10\,000 lignes, refus des modifications & réalisée & run\\
+E9 & Servir dans l'ordre d'arrivée, jamais plus de deux en cours (règle) & réalisée & run\\
+E10 & Une demande vivante par visiteur ; file de 50 (règle) & réalisée & run\\
+E11 & Modifier ou annuler tant qu'elle attend (règle) & réalisée & run\\
+E12 & Requêtes enregistrées : ajouter, consulter, modifier, supprimer & réalisée & run\\
+E13 & Portail hors service : la publication réussit, l'envoi est rejoué & réalisée & run, chaîne\\
+    & Machine neuve : script d'installation, version servie en moins d'une heure & partielle & ---\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+La seconde moitié d'E13 est partielle : le script d'installation existe
+(\path{install/receiver.sh}, section~\ref{sec:chaine}), mais la durée d'une reprise sur une
+machine neuve n'a pas été mesurée, et la mise en ligne reste un geste du mainteneur.
+
+% ============================================================================
+\section{Le modèle de données}\label{sec:modele}
+
+La base relationnelle (PostgreSQL) décrit l'application. Le graphe lui-même vit dans Fuseki, une
+version par graphe nommé \path{https://meme4.science/atlas/version/}\textit{numéro}. La
+figure~\ref{fig:modele} reprend le modèle du devoir~2 avec ce que la réalisation y a ajouté.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[font=\scriptsize,
+    ent/.style={draw=encre, rounded corners=2pt, rectangle split, rectangle split parts=2,
+                rectangle split part fill={fond, white}, align=left, text width=3.05cm,
+                inner sep=3pt},
+    rel/.style={draw=trait, line width=.6pt},
+    card/.style={font=\tiny, text=encre, fill=white, inner sep=1pt},
+    n/.style={text=accent}]
+  \node[ent, anchor=north] (ver) at (0,0) {\textbf{version}
+    \nodepart{two}\underline{id}\\ numero, build\_id\\ sha256\\ \textcolor{accent}{sha256\_calculee}\\
+    taille\_octets\\ triplets\_annonces\\ triplets\_charges\\ statut, raison\_rejet\\
+    \textcolor{accent}{chargee}, \textcolor{accent}{manifeste}\\ recue\_le, en\_ligne\_le};
+  \node[ent, anchor=north] (dem) at (4.15,0) {\textbf{demande}
+    \nodepart{two}\underline{id}\\ \textit{version\_id} (ou vide)\\ \textcolor{accent}{numero\_version}\\
+    \textit{requete\_id} (ou vide)\\ jeton\_visiteur\\ empreinte\_ip\\ texte\_sparql\\
+    \textcolor{accent}{forme}, statut, \textcolor{accent}{message}\\ soumise\_le\\ commencee\_le\\
+    terminee\_le, duree\_ms\\ lignes, \textcolor{accent}{tronque}\\ fichier\_resultat};
+  \node[ent, anchor=north] (req) at (8.3,0) {\textbf{requete}
+    \nodepart{two}\underline{id}\\ jeton\_visiteur\\ titre (3 à 100 car.)\\ description\\ texte\_sparql\\
+    creee\_le, modifiee\_le};
+  \node[ent, anchor=north] (fic) at ([yshift=-.75cm]ver.south) {\textcolor{accent}{\textbf{fiche}}
+    \nodepart{two}\underline{\textit{version\_id}, iri}\\ titre (index trigramme)\\ categorie, annee\\
+    origine, wikidata\\ a\_propos, etiquettes};
+  \draw[rel] ([yshift=-.62cm]ver.north east) -- ([yshift=-.62cm]dem.north west)
+    node[card, pos=.18, above=1pt] {0..1} node[card, pos=.84, above=1pt] {n};
+  \draw[rel] ([yshift=-.62cm]dem.north east) -- ([yshift=-.62cm]req.north west)
+    node[card, pos=.16, above=1pt] {n} node[card, pos=.82, above=1pt] {0..1};
+  \draw[rel] (ver.south) -- (fic.north)
+    node[card, pos=.2, right=1pt] {1} node[card, pos=.8, right=1pt] {n};
+\end{tikzpicture}
+\caption{Le modèle relationnel. En bleu, ce que la réalisation ajoute au modèle du devoir~2.
+Le visiteur n'est pas une table : c'est l'empreinte d'un jeton aléatoire gardé dans un cookie.}
+\label{fig:modele}
+\end{figure}
+
+\paragraph{Statuts.} Une version est \emph{reçue}, \emph{vérifiée}, \emph{rejetée},
+\emph{en ligne} ou \emph{retirée} ; une demande est \emph{en attente}, \emph{en cours},
+\emph{terminée}, \emph{échouée} (délai dépassé ou erreur) ou \emph{annulée}. Ce sont des types
+énumérés PostgreSQL, sans accents.
+
+\paragraph{Les ajouts, et pourquoi.}
+\begin{itemize}
+\item \texttt{fiche} est l'index de recherche (E7). Il est rempli une fois, à la vérification
+  d'une version, par une requête SPARQL. La recherche interroge PostgreSQL (index trigramme sur
+  le titre) et non Fuseki : Fuseki n'exécute ainsi \emph{que} les demandes de la file, et la
+  règle « jamais plus de deux requêtes » est exacte.
+\item \texttt{version.chargee} dit si le graphe nommé est encore dans Fuseki. Seules la version en
+  ligne et la dernière retirée y restent (E4) ; les autres sont déchargées pour tenir dans le
+  disque.
+\item \texttt{sha256\_calculee} est la somme calculée à la réception, à comparer à celle du
+  manifeste ; \texttt{manifeste} garde le manifeste reçu.
+\item \texttt{demande.numero\_version} garde, pour l'historique, la version interrogée, même
+  après la suppression de la version. \texttt{version\_id} passe alors à \texttt{NULL}.
+\item \texttt{forme} (SELECT, ASK, CONSTRUCT, DESCRIBE), \texttt{message} (la raison d'un échec)
+  et \texttt{tronque} (résultat coupé à 10\,000 lignes) servent à l'affichage.
+\end{itemize}
+
+\paragraph{Les règles dans la base.} Elles ne reposent pas seulement sur l'interface :
+
+\smallskip\noindent\begin{minipage}{\linewidth}
+\begin{lstlisting}
+-- E3 : au plus une version en ligne
+CREATE UNIQUE INDEX une_seule_version_en_ligne
+    ON version ((true)) WHERE statut = 'en_ligne';
+-- E10 : une seule demande vivante par visiteur (par jeton, et par adresse IP)
+CREATE UNIQUE INDEX une_demande_vivante_par_jeton ON demande (jeton_visiteur)
+    WHERE statut IN ('en_attente', 'en_cours');
+CREATE UNIQUE INDEX une_demande_vivante_par_ip ON demande (empreinte_ip)
+    WHERE statut IN ('en_attente', 'en_cours');
+\end{lstlisting}
+\end{minipage}
+\texttt{demande.requete\_id} passe à \texttt{NULL} quand la requête enregistrée est supprimée, et
+la demande garde son propre texte (E12). Des contraintes \texttt{CHECK} doublent la validation
+des formulaires (titre de 3 à 100 caractères, texte de 20\,000 caractères au plus).
+
+% ============================================================================
+\section{Architecture et technologies}\label{sec:archi}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[font=\scriptsize,
+    box/.style={draw=encre, rounded corners=2pt, fill=white, align=center, inner sep=2.5pt,
+                minimum height=.75cm, minimum width=1.55cm},
+    base/.style={box, fill=fond, minimum width=4.6cm},
+    zone/.style={draw=trait, dashed, rounded corners=4pt, inner sep=6pt},
+    fl/.style={-{Stealth[length=1.6mm]}, draw=encre, line width=.6pt},
+    lab/.style={font=\tiny, text=encre, fill=white, inner sep=1pt}]
+  % machine de calcul
+  \node[box] (k) at (0,.75) {\texttt{kym\_kg}\\ construire,\\ publier};
+  \node[box] (m) at (0,-.75) {\texttt{kym\_kg\_}\\\texttt{mirror}};
+  \draw[fl] (k) -- node[lab, right=2pt] {\emph{Asset}} (m);
+  \node[zone, fit=(k)(m), label={[font=\scriptsize\bfseries, align=center]above:Machine de calcul\\ Airflow 3.2.2}] (z1) {};
+  \node[font=\tiny, text=refus, below=1pt of z1] {aucune connexion entrante};
+  % portail
+  \node[box] (n) at (3.3,-.75) {nginx\\ débit, connexions};
+  \node[box] (a) at (5.25,-.75) {application\\ FastAPI};
+  \node[box] (w) at (6.9,-.75) {2 processus\\ de file};
+  \node[box] (v) at (8.55,-.75) {vérificateur};
+  \node[base, minimum width=4.9cm] (p) at (6.9,.75) {PostgreSQL : données, file};
+  \node[base, minimum width=3.25cm] (f) at (7.72,-2.25) {Fuseki 5.1.0 (TDB2)};
+  \node[zone, fit=(n)(a)(w)(v)(p)(f), label={[font=\scriptsize\bfseries]above:Machine publique : \texttt{meme4.science}}] (z2) {};
+  \node[box, fill=fond] (c) at (3.3,-3.45) {chercheurs\\ (navigateur)};
+  % flux
+  \draw[fl] (m) -- node[lab, above=1pt] {PUT} node[lab, below=1pt] {sortant} (n);
+  \draw[fl] (c) -- node[lab, right=2pt, pos=.3] {HTTPS} (n);
+  \draw[fl] (n) -- (a);
+  \draw[fl] (a.north) -- (a.north |- p.south);
+  \draw[fl] (w.north) -- (w.north |- p.south);
+  \draw[fl] (v.north) -- (v.north |- p.south);
+  \draw[fl] (w.south) -- node[lab, left=2pt] {requête} (w.south |- f.north);
+  \draw[fl] (v.south) -- node[lab, right=2pt] {charger} (v.south |- f.north);
+\end{tikzpicture}
+\caption{L'architecture. Seul nginx est publié ; PostgreSQL et Fuseki sont sur un réseau Docker
+interne, sans route vers l'extérieur.}
+\label{fig:archi}
+\end{figure}
+
+La figure~\ref{fig:archi} montre les deux machines. Côté portail, une même image Docker fournit
+trois rôles :
+\begin{itemize}
+\item l'\textbf{application web}, qui rend les pages, reçoit les versions et porte la console du
+  mainteneur ;
+\item deux \textbf{processus de file}, qui exécutent les demandes ;
+\item un \textbf{vérificateur}, qui contrôle les versions reçues.
+\end{itemize}
+Le tableau~\ref{tab:techno} donne les choix et leur justification. Ils sont ceux du devoir~2, à
+trois précisions près, dites plus bas.
+
+\begin{table}[t]
+\caption{Les technologies retenues.}\label{tab:techno}
+\centering\scriptsize
+\begin{tabularx}{\textwidth}{@{}>{\bfseries}l l Y@{}}
+\toprule
+Partie & Choix & Justification\\
+\midrule
+Interface & Jinja2, htmx~\cite{htmx}, YASQE & Pages rendues par le serveur, sans chaîne de compilation JavaScript ; htmx rafraîchit la position dans la file toutes les 2\,s ; YASQE est l'éditeur SPARQL de YASGUI.\\
+Serveur & Python 3.12, FastAPI~\cite{fastapi} & Validation déclarative (Pydantic), dans le langage de la chaîne MemeAtlas, dont le client d'envoi réutilise le code.\\
+Base & PostgreSQL 16 & Les contraintes portent les règles ; la file y vit et survit à un redémarrage.\\
+File & table \texttt{demande}, 2 processus & \texttt{SKIP LOCKED}~\cite{pgskiplocked} garantit l'ordre et l'unicité de prise, sans Redis ni RabbitMQ.\\
+Serveur RDF & Apache Jena Fuseki 5.1.0~\cite{fuseki} & Celui de la machine de calcul : il lit le RDF-star du graphe et impose un délai par requête.\\
+Proxy & nginx & Limites de débit et de connexions par adresse, avant l'application.\\
+Calcul & Apache Airflow 3.2.2~\cite{airflow} & La version de la chaîne MemeAtlas ; l'envoi est un DAG déclenché par un \emph{Asset}.\\
+Déploiement & Docker Compose & Le même fichier lance le portail sur l'ordinateur portable (séance de tests, soutenance) et sur la machine publique.\\
+CI/CD & GitHub Actions, GHCR & Tests et chaîne complète à chaque envoi ; images publiées et déployées par des \emph{runners} auto-hébergés.\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Trois précisions par rapport au devoir~2 :
+\begin{enumerate}
+\item \textbf{Fuseki est fixé à la version 5.1.0}, celle de la machine de calcul. La version 5.6
+  refuse le fichier du graphe : \texttt{<<~s~p~o~>>} n'y est plus du N-Triples valide (RDF~1.2
+  l'a remplacé par les \emph{triple terms}).
+\item \textbf{L'envoi d'une version est un \texttt{PUT}} du fichier brut, avec le manifeste en
+  en-tête, plutôt qu'un formulaire en plusieurs parties. Le jeton est vérifié avant la lecture du
+  corps, et la somme SHA-256 est calculée au fil de l'écriture.
+\item \textbf{La recherche (E7) interroge PostgreSQL}, pour la raison donnée à la
+  section~\ref{sec:modele}.
+\end{enumerate}
+
+\paragraph{Les pages.} Le portail public a trois onglets : \emph{Rechercher}, \emph{Console} et
+\emph{Mes requêtes}. La console du mainteneur est sous \texttt{/admin}. Les figures~\ref{fig:ecrans}
+et~\ref{fig:versions} en montrent un écran chacune. Une demande soumise depuis la console (\texttt{POST /demandes}) renvoie un
+panneau que htmx recharge toutes les deux secondes (\texttt{GET /demandes/\{id\}}) tant que la
+demande vit.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=.92\textwidth]{../docs/img/console.png}
+\caption{La console : une requête SPARQL-star terminée, avec la version interrogée, sa durée et
+les téléchargements. À droite, les exemples et la règle de la file.}
+\label{fig:ecrans}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth, trim=0 190 0 0, clip]{../docs/img/versions.png}
+\caption{La console du mainteneur : une version en ligne, une vérifiée, une rejetée avec sa raison.
+Les actions interdites sont grisées et donnent la règle au survol.}
+\label{fig:versions}
+\end{figure}
+
+% ============================================================================
+\section{Réalisation}\label{sec:realisation}
+
+\subsection{La règle : la file}\label{sec:file}
+
+\paragraph{Soumettre (E8, E10).} Le texte est d'abord validé, \emph{hors} transaction : un texte
+refusé n'entre jamais dans la file. Puis, dans une transaction, un verrou consultatif sérialise
+les soumissions. On vérifie alors trois choses :
+\begin{itemize}
+\item le visiteur (son jeton ou son adresse IP) n'a pas de demande vivante ;
+\item une version est en ligne ;
+\item la file compte moins de 50 demandes en attente.
+\end{itemize}
+Puis on insère. Les index uniques partiels de la section~\ref{sec:modele} restent le dernier
+garde-fou : une violation est traduite en refus, avec la position de la demande déjà en file.
+
+\paragraph{Prendre (E9).} Chacun des deux processus de file prend la plus ancienne demande en
+attente :
+
+\smallskip\noindent\begin{minipage}{\linewidth}
+\begin{lstlisting}
+SELECT pg_advisory_xact_lock(7002);         -- une prise à la fois
+SELECT count(*) FROM demande WHERE statut = 'en_cours';   -- < 2, sinon on attend
+SELECT * FROM demande WHERE statut = 'en_attente'
+ ORDER BY soumise_le, id LIMIT 1 FOR UPDATE SKIP LOCKED;
+UPDATE demande SET statut = 'en_cours', commencee_le = clock_timestamp(),
+       version_id = <la version en ligne> WHERE id = <celle-ci>;
+\end{lstlisting}
+\end{minipage}
+L'ordre (\texttt{ORDER BY soumise\_le, id}) donne le FIFO. \texttt{SKIP LOCKED} empêche qu'une
+demande soit prise deux fois. Le compte des demandes en cours, fait sous verrou, rend la limite
+de deux vraie même si l'on lançait un troisième processus par erreur.
+
+La version interrogée est celle qui est en ligne \emph{au démarrage} de la demande : une mise en
+ligne prend effet dès la demande suivante (E3). Un déclencheur \texttt{NOTIFY} réveille les
+processus à chaque soumission, qui vérifient aussi la file chaque seconde. Une demande restée
+« en cours » bien après son délai vient d'un processus arrêté : elle est marquée échouée.
+
+\paragraph{Exécuter.} La requête est envoyée à Fuseki avec
+\texttt{default-graph-uri}~=~le graphe de la version en ligne, et aucun graphe nommé. Les
+paramètres du protocole SPARQL~\cite{sparql11protocol} l'emportent sur \texttt{FROM}, et
+\texttt{GRAPH ?g} ne voit rien : une requête ne peut pas atteindre une autre version. Nous l'avons
+vérifié : \texttt{FROM} et \texttt{GRAPH} y comptent zéro triplet.
+
+Le résultat d'un SELECT est lu en TSV, ligne à ligne. À la 10\,001\textsuperscript{e} ligne, la
+connexion est fermée et la demande marquée « tronquée ». Le délai de 30\,s est imposé deux
+fois :
+\begin{itemize}
+\item par Fuseki (\texttt{arq:queryTimeout}) ;
+\item par le processus, qui mesure le temps pendant la lecture.
+\end{itemize}
+
+\paragraph{Modifier, annuler (E11).} C'est un seul
+\texttt{UPDATE \ldots{} WHERE id = ? AND statut = 'en\_attente'}. Si aucune ligne n'est touchée,
+la demande avait démarré, et le refus le dit. La position d'une demande est calculée, et non
+stockée : c'est le nombre de demandes en attente arrivées avant elle. Une annulation fait donc
+avancer d'une place toutes celles qui la suivent.
+
+\subsection{Recevoir, vérifier, mettre en ligne}\label{sec:versions}
+
+\paragraph{Recevoir (E1).} La réception se fait par \texttt{PUT /api/versions/\{numéro\}}, avec
+le jeton de publication (comparé en temps constant) et le manifeste en base64. Le fichier est
+écrit sous un nom unique, et la ligne n'est insérée qu'une fois l'écriture finie. Un numéro déjà
+reçu répond 409 ; l'envoyeur en déduit que la version est arrivée.
+
+\paragraph{Vérifier (E2).} Le vérificateur prend chaque version reçue (\texttt{SKIP LOCKED}), puis :
+\begin{enumerate}
+\item compare la somme SHA-256 calculée à celle du manifeste ;
+\item charge le fichier dans le graphe nommé de la version, par le Graph Store Protocol ;
+\item compte les triplets chargés et les compare au manifeste ;
+\item remplit l'index \texttt{fiche}.
+\end{enumerate}
+Un écart rejette la version, et la raison donne l'attendu et l'obtenu, par exemple « attendu
+16\,152, obtenu 16\,135 ». Le graphe chargé est alors retiré. Si Fuseki est injoignable, la
+version reste « reçue » et sera vérifiée plus tard : une panne passagère ne doit pas rejeter une
+bonne version.
+
+\paragraph{Mettre en ligne, supprimer (E3--E5).} Les deux actions se font dans une transaction,
+sous verrou de la ligne :
+\begin{itemize}
+\item \textbf{Mettre en ligne :} seule une version vérifiée, ou retirée et encore chargée, le
+  peut. La précédente passe à « retirée ».
+\item \textbf{Supprimer :} une version en ligne ne se supprime pas. Les autres versions perdent
+  leur graphe, leur fichier et leur ligne. Une version en cours de vérification est refusée
+  (\texttt{NOWAIT}).
+\end{itemize}
+Les boutons interdits restent visibles, grisés, avec la règle au survol. Ils restent aussi
+cliquables : le serveur refuse avec le même message, ce qui rend la règle visible même si
+l'interface est contournée.
+
+\subsection{Validation côté serveur}
+
+La validation se fait à trois niveaux :
+\begin{itemize}
+\item \textbf{Le texte SPARQL} est validé par l'analyseur de Jena, celui-là même qui exécutera
+  la requête. Il comprend SPARQL-star et donne la ligne et la colonne d'une erreur
+  (figure~\ref{fig:refus}). La version 5.1.0 de Fuseki embarque ce validateur sans l'exposer :
+  l'image Docker ajoute sa déclaration.
+\item \textbf{Les requêtes refusées :} les requêtes de modification (\texttt{INSERT},
+  \texttt{DELETE}, \texttt{LOAD}\ldots) sont refusées avant même l'analyse, et les requêtes
+  fédérées (\texttt{SERVICE}) après elle.
+\item \textbf{Les formulaires} sont validés par Pydantic, et les contraintes \texttt{CHECK} de
+  la base les doublent.
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=.75\textwidth]{../docs/img/refus.png}
+\caption{Un texte invalide est refusé avec sa ligne et sa colonne ; il n'entre pas dans la file.}
+\label{fig:refus}
+\end{figure}
+
+\subsection{Sécurité}
+
+\paragraph{Le visiteur sans compte.} Son identité est un jeton aléatoire de 32 octets, dans un
+cookie \texttt{HttpOnly}, \texttt{SameSite=Lax}, et \texttt{Secure} derrière HTTPS. La base n'en
+garde que l'empreinte SHA-256. L'adresse IP n'est gardée que sous forme d'empreinte HMAC. Chaque
+formulaire porte un jeton CSRF dérivé du cookie, y compris ceux du mainteneur : son
+authentification HTTP Basic est renvoyée d'office par le navigateur, elle ne prouve donc pas
+l'intention.
+
+\paragraph{En surface.} Une politique de sécurité du contenu n'autorise que les ressources du
+site. nginx limite à 10 requêtes par seconde pour les pages, 6 par minute pour les soumissions, et
+20 connexions par adresse.
+
+\paragraph{Les machines.} Fuseki n'est joignable que sur le réseau interne : son API
+d'administration n'accepte que les appels locaux, et l'écriture des graphes demande un compte.
+La machine de calcul ne reçoit aucune connexion.
+
+\subsection{La chaîne de production et sa démonstration}\label{sec:chaine}
+
+\paragraph{Côté calcul.} Deux DAG Airflow~3.2.2 reproduisent la chaîne :
+\begin{itemize}
+\item \texttt{kym\_kg}, mensuel, construit, vérifie et publie une version (le graphe fictif).
+  Sa tâche \texttt{publish} émet un \emph{Asset}.
+\item \texttt{kym\_kg\_mirror} est déclenché par cet \emph{Asset}. C'est un DAG séparé : un échec
+  d'envoi n'annule jamais la publication (E13). Un envoi en échec est consigné dans un journal ;
+  la tâche réessaie, et chaque exécution rejoue d'abord le journal.
+\end{itemize}
+Pour brancher ce DAG sur la vraie chaîne MemeAtlas, il suffit d'ajouter l'\emph{Asset} à la tâche
+\texttt{publish} existante.
+
+\paragraph{Trois façons de lancer.}
+\begin{itemize}
+\item \textbf{Un seul ordinateur} (\texttt{demo/demo.sh}). Les deux « machines » sont deux projets
+  Docker Compose sur des réseaux séparés. Airflow ne voit du portail que nginx, sous le nom
+  \texttt{meme4.science}. L'ensemble tient dans 1,9\,Go de mémoire : Airflow 1,2\,Go, Fuseki
+  366\,Mo, et chacun des autres services moins de 150\,Mo. C'est le montage de la séance de tests
+  et de la soutenance.
+\item \textbf{Deux ordinateurs} (\texttt{install/receiver.sh}, \texttt{install/sender.sh}). Le
+  récepteur publie le portail par un tunnel Cloudflare, en HTTPS, sans ouvrir de port.
+  L'adresse du visiteur est alors lue dans \texttt{CF-Connecting-IP} : sans cela, tous les
+  visiteurs auraient la même adresse, celle du tunnel, et la règle E10 les bloquerait tous.
+\item \textbf{L'intégration continue} (GitHub Actions). À chaque envoi, elle lance les tests et
+  la chaîne complète. Sur \texttt{main}, elle publie aussi les images et les déploie par des
+  \emph{runners} auto-hébergés.
+\end{itemize}
+
+\subsection{Vérification automatique}\label{sec:verif}
+
+\paragraph{\texttt{tests/run.sh}} (environ 2\,min) part d'un portail vide et vérifie E1--E12 et la
+première moitié d'E13 :
+\begin{itemize}
+\item \textbf{la console du mainteneur} est pilotée à travers nginx, comme par un navigateur ;
+\item \textbf{les visiteurs} sont simulés dans le conteneur de l'application, chacun avec sa
+  propre adresse IP ;
+\item \textbf{la file (E9)} : cinq visiteurs soumettent chacun une requête d'environ 3\,s. Une
+  sonde interroge la base toutes les 50\,ms : jamais plus de deux demandes en cours, deux en
+  même temps quand c'est possible, et la troisième ne démarre qu'à la fin d'une des deux
+  premières.
+\end{itemize}
+
+\paragraph{\texttt{tests/chaine.sh}} (environ 80\,s) vérifie toute la chaîne :
+\begin{itemize}
+\item une version construite par Airflow arrive vérifiée, et ses fiches sont cherchables ;
+\item une version au manifeste faux est rejetée ;
+\item portail arrêté, la publication réussit quand même et l'envoi est consigné ; portail
+  revenu, la relance le livre.
+\end{itemize}
+
+\paragraph{Ce que ces tests ont permis de corriger.} Ces tests, et les captures d'écran de ce
+rapport, ont mis au jour des défauts, tous corrigés :
+\begin{itemize}
+\item \textbf{l'adresse des visiteurs derrière le tunnel :} tous partageaient l'adresse du
+  tunnel (voir plus haut) ;
+\item \textbf{l'historique d'Airflow :} sa base n'était pas dans le volume persistant, et un
+  redémarrage rejouait la construction du mois ;
+\item \textbf{une fausse erreur dans l'éditeur :} le contrôle syntaxique de YASQE, qui ignore
+  SPARQL-star, marquait en rouge une requête valide (la validation par Jena fait foi) ;
+\item \textbf{les requêtes \texttt{SERVICE} :} elles n'échouaient que faute de réseau, avec un
+  message brut ; elles sont désormais refusées explicitement.
+\end{itemize}
+
+% ============================================================================
+\section{Séance de tests}\label{sec:seance}
+
+\paragraph{Protocole.} Le protocole est celui de la séance entre binômes :
+\begin{itemize}
+\item l'application est déjà lancée sur l'ordinateur de l'auteur, avec des données d'exemple
+  (\texttt{demo/seance.sh}) : une version en ligne, une vérifiée, une rejetée ;
+\item l'auteur annonce en une phrase ce que permet l'application, puis se tait ;
+\item les testeurs tiennent le clavier, et l'auteur ne répond qu'aux questions directes ;
+\item à la fin, l'auteur annonce sa règle, et les testeurs essaient de la contourner ;
+\item chacun répond ensuite à ses questions, trois lignes au moins par question.
+\end{itemize}
+Le scénario détaillé (la phrase, la règle, la grille d'observation) est dans
+\path{docs/SCENARIO-SEANCE.md}.
+
+\paragraph{Conditions.} La séance prévue le 09.12 n'a pas eu lieu. Elle a été organisée le
+\afaire{date}, avec \afaire{nombre} testeurs \afaire{étudiants d'un autre binôme ?}, pendant
+\afaire{durée}, sur la révision \afaire{\texttt{git rev-parse --short HEAD}} du code.
+
+\subsection{Ce que les testeurs ont réussi seuls}
+\afaire{d'après la question~1 des testeurs et la grille D.1 : les fonctions atteintes sans aide,
+et par quel chemin.}
+
+\subsection{Où ils ont hésité ou été bloqués}
+\afaire{d'après la question~2 des testeurs et la question~1 des auteurs. Une hésitation compte
+autant qu'une erreur : noter chaque endroit, avec ce que le testeur cherchait.}
+
+\subsection{Contournement de la règle}
+Le tableau~\ref{tab:contournements} confronte les tentatives des testeurs à ce que l'application
+doit faire.
+\begin{table}[ht]
+\caption{Tentatives de contournement de la règle.}\label{tab:contournements}
+\centering\scriptsize
+\begin{tabularx}{\textwidth}{@{}Y Y Y@{}}
+\toprule
+Tentative & Comportement attendu & Observé\\
+\midrule
+Seconde requête pendant que la première vit & Refus, avec la position de la première & \afaire{}\\
+Autre onglet, fenêtre privée, autre navigateur & Refus (même adresse IP) & \afaire{}\\
+Requête lente ; \texttt{SELECT *} & Interrompue à 30\,s ; tronquée à 10\,000 lignes & \afaire{}\\
+\texttt{INSERT}, \texttt{DELETE}, \texttt{SERVICE} & Refusées avant la file & \afaire{}\\
+Modifier une demande déjà démarrée & Refus & \afaire{}\\
+Mettre en ligne la version rejetée ; supprimer celle en ligne & Refus, avec la règle & \afaire{}\\
+\afaire{autres tentatives} & & \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Ce que nous avons appris, et les décisions}
+\afaire{d'après la question~2 des auteurs : ce que vous ne saviez pas avant d'observer.}
+
+Pour chaque point noté, le tableau~\ref{tab:decisions} donne la décision (corriger, reporter ou
+rejeter) et sa justification. Une correction faite avant la remise cite son commit.
+
+\begin{table}[ht]
+\caption{Décisions prises après la séance.}\label{tab:decisions}
+\centering\scriptsize
+\begin{tabularx}{\textwidth}{@{}l Y l Y@{}}
+\toprule
+\# & Observation & Décision & Justification\\
+\midrule
+1 & \afaire{} & \afaire{} & \afaire{}\\
+2 & \afaire{} & \afaire{} & \afaire{}\\
+3 & \afaire{} & \afaire{} & \afaire{}\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ============================================================================
+\section{Bilan}\label{sec:bilan}
+
+\paragraph{Ce qui fonctionne.} Le portail répond aux exigences E1 à E12, et à la première moitié
+d'E13 :
+\begin{itemize}
+\item la règle est garantie par la base elle-même, et non par l'interface ;
+\item la machine de calcul n'est jamais exposée ;
+\item toute la chaîne se lance en une commande sur un ordinateur de 8\,Go, et se vérifie en
+  deux scripts.
+\end{itemize}
+Environ 1\,800 lignes de Python, 400 de gabarits HTML et 120 de SQL portent l'application ; les
+tests en comptent environ 460.
+
+\paragraph{Limites.}
+\begin{itemize}
+\item \textbf{Le graphe fictif :} le portail n'a pas encore servi le vrai graphe de 9,7 millions
+  de triplets. Le devoir~2 estimait à environ 8\,Go de mémoire et 40\,Go de disque le besoin
+  pour deux versions chargées.
+\item \textbf{Le tunnel gratuit} limite une requête à 100\,Mo : le vrai fichier (1,7\,Go)
+  demandera un tunnel nommé, ou un port HTTPS ouvert.
+\item \textbf{La reprise sur une machine neuve} n'est pas mesurée, et la mise en ligne y reste
+  manuelle.
+\item \textbf{Le suivi des demandes} interroge le serveur toutes les deux secondes. C'est simple
+  et robuste, mais plus coûteux qu'une connexion poussée (\emph{server-sent events}).
+\end{itemize}
+
+\paragraph{Suite.}
+\begin{itemize}
+\item déployer sur \texttt{meme4.science} avec le vrai graphe, et mesurer la durée d'une reprise ;
+\item mettre en ligne automatiquement, en option, une version vérifiée quand aucune ne l'est ;
+\item proposer les fichiers des versions au téléchargement, comme le prévoyait le devoir~2.
+\end{itemize}
+
+\bibliographystyle{splncs04}
+\bibliography{references}
+
+\end{document}
